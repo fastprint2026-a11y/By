@@ -1,0 +1,730 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>ZAIN.NET Crypto Futures – Full Real Scanner (Client-only)</title>
+
+<!-- Lightweight Charts -->
+<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+
+<style>
+:root{
+  --bg:#071427; --card:#0b1220; --muted:#94a3b8; --accent:#06b6d4; --danger:#ef4444;
+  --glass: rgba(255,255,255,0.03);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;}
+body{background:linear-gradient(180deg,#071029 0%, #071427 100%); color:#e6eef6; padding:12px;}
+.container{max-width:1200px;margin:0 auto; display:flex; flex-direction:column; gap:12px;}
+header{display:flex;gap:12px;align-items:center; justify-content:space-between;}
+h1{font-size:16px;margin:0}
+.card{background:var(--card); border-radius:12px; padding:10px; box-shadow: 0 6px 20px rgba(2,6,23,0.6);}
+.controls{display:flex;gap:8px; flex-wrap:wrap; align-items:center;}
+.controls label{font-size:13px;color:var(--muted);}
+.controls input[type=text], .controls select, .controls input[type=number]{
+  background:var(--glass); border:1px solid rgba(255,255,255,0.03); color:#e6eef6; padding:6px 8px; border-radius:8px;
+  font-size:13px;
+}
+.btn{background:linear-gradient(90deg,var(--accent),#0891b2); border:none; padding:8px 12px; border-radius:10px; color:#032; font-weight:600; cursor:pointer;}
+.btn.stop{background:transparent; border:1px solid rgba(255,255,255,0.06); color:var(--danger);}
+.grid{display:grid;grid-template-columns: 1fr 360px; gap:12px;}
+@media(max-width:900px){ .grid{grid-template-columns:1fr;} .right-col{order:2;} }
+.chart-card{height:520px; display:flex; flex-direction:column;}
+#chart{flex:1; min-height:340px;}
+.indicators{display:flex;gap:8px; padding-top:8px; flex-wrap:wrap;}
+.small{font-size:12px;color:var(--muted);}
+.side-panel{display:flex;flex-direction:column;gap:8px;}
+.panel-section{padding:8px; border-radius:10px; background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);}
+.logs{height:160px; overflow:auto; font-family:monospace; font-size:12px; background:rgba(0,0,0,0.12); padding:8px; border-radius:8px;}
+.history{height:150px; overflow:auto; font-size:13px; padding:8px;}
+.queue{height:120px; overflow:auto; padding:8px;}
+.table{width:100%;border-collapse:collapse;}
+th,td{padding:6px;text-align:left;border-bottom:1px dashed rgba(255,255,255,0.02); font-size:13px;}
+.kpi{display:flex;gap:8px;align-items:center;}
+.footer{font-size:12px;color:var(--muted); text-align:center;padding:6px;}
+.toggle{display:inline-flex; gap:6px; align-items:center;}
+.badge{padding:4px 8px;border-radius:999px;background:rgba(255,255,255,0.02); font-size:12px;}
+.controls .group{display:flex;gap:8px;align-items:center;}
+.info-row{display:flex;justify-content:space-between;align-items:center;}
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>ZAIN.NET Crypto Futures – Full Real Scanner</h1>
+    <div class="kpi">
+      <div class="badge">Futures USDT-M</div>
+      <div class="badge">EMA/RSI/MACD/BB/Fibo</div>
+      <div class="badge">Local-only (no orders)</div>
+    </div>
+  </header>
+
+  <div class="card controls">
+    <div style="display:flex;gap:12px;flex:1;flex-wrap:wrap;align-items:center;">
+      <div class="group">
+        <label class="small">Symbol
+          <input id="symbol" type="text" value="BTCUSDT" style="width:110px;margin-left:6px" />
+        </label>
+        <label class="small">Interval
+          <select id="interval" style="margin-left:6px">
+            <option value="1m">1m</option><option value="3m">3m</option><option value="5m">5m</option><option value="15m">15m</option><option value="1h">1h</option><option value="4h">4h</option><option value="1d">1d</option>
+          </select>
+        </label>
+        <label class="small">Candles
+          <input id="limit" type="number" value="500" min="50" max="1500" style="width:90px;margin-left:6px" />
+        </label>
+      </div>
+
+      <div class="group">
+        <label class="small">Capital (USD)
+          <input id="capital" type="number" value="1000" style="width:110px;margin-left:6px" />
+        </label>
+        <label class="small">Risk %
+          <input id="risk" type="number" value="1" step="0.1" style="width:80px;margin-left:6px" />
+        </label>
+        <label class="small">Min R:R
+          <select id="minRR" style="margin-left:6px"><option>1.5</option><option selected>2</option><option>3</option></select>
+        </label>
+      </div>
+
+      <div style="display:flex;gap:8px;align-items:center;">
+        <button id="startBtn" class="btn">Start Scan</button>
+        <button id="stopBtn" class="btn stop">Stop</button>
+        <div id="status" class="small" style="margin-left:8px">Status: Idle</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="chart-card card">
+      <div style="display:flex;justify-content:space-between;align-items:center;">
+        <div>
+          <div style="font-weight:700;font-size:14px" id="titleSymbol">BTCUSDT • 1m</div>
+          <div class="small" id="subinfo">EMA9: - • EMA20: - • EMA50: - • EMA200: - • RSI14: - • MACD: -</div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <div class="small">Show:
+            <label class="toggle"><input id="showEMA" type="checkbox" checked /> EMA</label>
+            <label class="toggle"><input id="showBB" type="checkbox" /> BB</label>
+            <label class="toggle"><input id="showRSI" type="checkbox" /> RSI</label>
+            <label class="toggle"><input id="showMACD" type="checkbox" /> MACD</label>
+            <label class="toggle"><input id="showFibo" type="checkbox" /> Fibo</label>
+          </div>
+        </div>
+      </div>
+
+      <div id="chart"></div>
+
+      <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap;">
+        <div style="flex:1" class="panel-section">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div style="font-weight:700">History</div>
+            <div class="small">Signals & trades</div>
+          </div>
+          <div class="history" id="history"></div>
+          <div style="display:flex;gap:8px;margin-top:6px;">
+            <button id="exportHistory" class="btn" style="padding:6px 10px;font-size:13px;">Export CSV</button>
+            <button id="clearHistory" class="btn stop" style="padding:6px 10px;font-size:13px;">Clear</button>
+          </div>
+        </div>
+
+        <div style="width:320px" class="panel-section">
+          <div style="font-weight:700">Logs</div>
+          <div class="logs" id="logs"></div>
+        </div>
+      </div>
+    </div>
+
+    <aside class="right-col card side-panel">
+      <div class="panel-section">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div style="font-weight:700">Top N USDT</div>
+          <div class="small">Refresh <button id="refreshTop" class="btn" style="padding:4px 8px;font-size:12px;">Now</button></div>
+        </div>
+        <div style="margin-top:8px;">
+          <table class="table" id="topTable">
+            <thead><tr><th>Symbol</th><th class="small">Vol</th><th class="small">%Chg</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div style="display:flex;justify-content:space-between"><div style="font-weight:700">Queue (Signals)</div><div class="small">Open</div></div>
+        <div class="queue" id="queue"></div>
+      </div>
+
+      <div class="panel-section">
+        <div style="display:flex;justify-content:space-between"><div style="font-weight:700">MM Calculator</div><div class="small">Money Management</div></div>
+        <div style="margin-top:8px">
+          <div class="small">Entry <input id="entry" type="number" style="width:120px;" /></div>
+          <div class="small" style="margin-top:6px">SL <input id="sl" type="number" style="width:120px;" /></div>
+          <div class="small" style="margin-top:6px">Preferred R:R <select id="rrPref" style="width:120px"><option>1.5</option><option>2</option><option selected>3</option></select></div>
+          <div style="margin-top:8px"><button id="calcMM" class="btn">Hitung MM</button></div>
+          <div id="mmResult" class="small" style="margin-top:8px"></div>
+        </div>
+      </div>
+
+      <div class="panel-section">
+        <div style="font-weight:700">Settings</div>
+        <div class="small" style="margin-top:6px">EMA: 9,20,50,200 • RSI: 14 • MACD: 12/26/9 • BB: 20,2</div>
+        <div style="margin-top:6px" class="small">Storage: localStorage (history & logs)</div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="footer card">Created: Full real-time client scanner • <strong>Not financial advice</strong></div>
+</div>
+
+<script>
+/* ---------------------------
+  Utility: indicators (robust)
+--------------------------- */
+function smaArray(values, period){
+  const res = Array(values.length).fill(null);
+  let sum = 0;
+  for(let i=0;i<values.length;i++){
+    sum += values[i];
+    if(i >= period) sum -= values[i-period];
+    if(i >= period-1) res[i] = sum/period;
+  }
+  return res;
+}
+
+// EMA with SMA seed; return array same length with null for first period-1
+function emaArray(values, period){
+  const res = Array(values.length).fill(null);
+  if(values.length === 0) return res;
+  const k = 2/(period+1);
+  // seed with SMA of first period
+  if(values.length >= period){
+    let seed = 0;
+    for(let i=0;i<period;i++) seed += values[i];
+    seed /= period;
+    res[period-1] = seed;
+    for(let i=period;i<values.length;i++){
+      res[i] = values[i]*k + res[i-1]*(1-k);
+    }
+  } else {
+    // not enough data, compute simple ema progressive (not ideal)
+    let prev = values[0];
+    res[0] = prev;
+    for(let i=1;i<values.length;i++){
+      prev = values[i]*k + prev*(1-k);
+      res[i] = prev;
+    }
+  }
+  return res;
+}
+
+function rsiArray(closes, period=14){
+  const res = Array(closes.length).fill(null);
+  if(closes.length <= period) return res;
+  // initial avg gain/loss
+  let gain=0, loss=0;
+  for(let i=1;i<=period;i++){
+    const diff = closes[i]-closes[i-1];
+    if(diff >= 0) gain += diff; else loss += Math.abs(diff);
+  }
+  let avgGain = gain/period;
+  let avgLoss = loss/period;
+  res[period] = 100 - (100 / (1 + (avgGain/(avgLoss||1e-9))));
+  for(let i=period+1;i<closes.length;i++){
+    const diff = closes[i] - closes[i-1];
+    const g = Math.max(0,diff), l = Math.max(0, -diff);
+    avgGain = ((avgGain*(period-1)) + g)/period;
+    avgLoss = ((avgLoss*(period-1)) + l)/period;
+    res[i] = 100 - (100 / (1 + (avgGain/(avgLoss||1e-9))));
+  }
+  return res;
+}
+
+function macdArrays(closes, fast=12, slow=26, signal=9){
+  const fastE = emaArray(closes, fast);
+  const slowE = emaArray(closes, slow);
+  const macd = Array(closes.length).fill(null);
+  for(let i=0;i<closes.length;i++){
+    if(fastE[i] != null && slowE[i] != null) macd[i] = fastE[i] - slowE[i];
+  }
+  const signalLine = emaArray(macd.map(v=>v==null?0:v), signal); // seed may be 0 where null, acceptable
+  const hist = macd.map((v,i)=> v!=null && signalLine[i]!=null ? v - signalLine[i] : null);
+  return {macd, signalLine, hist};
+}
+
+function bollingerArray(closes, period=20, mult=2){
+  const res = Array(closes.length).fill(null);
+  for(let i=period-1;i<closes.length;i++){
+    const slice = closes.slice(i-period+1, i+1);
+    const mean = slice.reduce((a,b)=>a+b,0)/period;
+    const variance = slice.reduce((a,b)=>a+Math.pow(b-mean,2),0)/period;
+    const sd = Math.sqrt(variance);
+    res[i] = {mid:mean, upper: mean + mult*sd, lower: mean - mult*sd};
+  }
+  return res;
+}
+
+/* ---------------------------
+  DOM refs
+--------------------------- */
+const startBtn = document.getElementById('startBtn');
+const stopBtn = document.getElementById('stopBtn');
+const statusEl = document.getElementById('status');
+const logsEl = document.getElementById('logs');
+const historyEl = document.getElementById('history');
+const titleSymbol = document.getElementById('titleSymbol');
+const subinfo = document.getElementById('subinfo');
+const symbolInput = document.getElementById('symbol');
+const intervalInput = document.getElementById('interval');
+const limitInput = document.getElementById('limit');
+const showEMA = document.getElementById('showEMA');
+const showRSI = document.getElementById('showRSI');
+const showMACD = document.getElementById('showMACD');
+const showBB = document.getElementById('showBB');
+const showFibo = document.getElementById('showFibo');
+const topTableBody = document.querySelector('#topTable tbody');
+const queueEl = document.getElementById('queue');
+const calcMMBtn = document.getElementById('calcMM');
+const mmResult = document.getElementById('mmResult');
+const entryInput = document.getElementById('entry');
+const slInput = document.getElementById('sl');
+const tpInput = document.getElementById('tp');
+const minRRInput = document.getElementById('minRR');
+const capitalInput = document.getElementById('capital');
+const riskInput = document.getElementById('risk');
+const rrPref = document.getElementById('rrPref');
+const exportHistoryBtn = document.getElementById('exportHistory');
+const clearHistoryBtn = document.getElementById('clearHistory');
+const refreshTopBtn = document.getElementById('refreshTop');
+
+/* ---------------------------
+  Chart setup (lightweight-charts)
+--------------------------- */
+const chartContainer = document.getElementById('chart');
+chartContainer.innerHTML = '';
+const chart = LightweightCharts.createChart(chartContainer, {
+  layout: {background: {color: '#071427'}, textColor: '#e6eef6'},
+  grid: {vertLines: {visible:false}, horzLines: {color: 'rgba(255,255,255,0.03)'}},
+  rightPriceScale: { borderColor: 'rgba(255,255,255,0.03)' },
+  timeScale: { borderColor: 'rgba(255,255,255,0.03)', visible: true }
+});
+const candleSeries = chart.addCandlestickSeries({
+  upColor: '#26a69a', downColor: '#ef4444', borderVisible:false, wickUpColor:'#26a69a', wickDownColor:'#ef4444'
+});
+const ema9Series = chart.addLineSeries({color:'#06b6d4', lineWidth:1.5});
+const ema20Series = chart.addLineSeries({color:'#7c3aed', lineWidth:1.2});
+const ema50Series = chart.addLineSeries({color:'#f59e0b', lineWidth:1.2});
+const ema200Series = chart.addLineSeries({color:'#ef4444', lineWidth:1.2});
+const bbUpperSeries = chart.addLineSeries({color:'#8b5cf6', lineWidth:1});
+const bbLowerSeries = chart.addLineSeries({color:'#8b5cf6', lineWidth:1});
+
+/* ---------------------------
+  State
+--------------------------- */
+let kData = []; // array of candles {time, open, high, low, close, volume}
+let ws = null;
+let scanning = false;
+let queue = [];
+let history = loadHistory();
+let logs = loadLogs();
+
+/* ---------------------------
+  Persistence: localStorage
+--------------------------- */
+function saveHistory(){
+  try{ localStorage.setItem('zain_history_v1', JSON.stringify(history)); }catch(e){}
+}
+function loadHistory(){
+  try{ const h = JSON.parse(localStorage.getItem('zain_history_v1') || '[]'); return Array.isArray(h)?h:[]; }catch(e){ return []; }
+}
+function saveLogs(){ try{ localStorage.setItem('zain_logs_v1', JSON.stringify(logs)); }catch(e){} }
+function loadLogs(){ try{ const l = JSON.parse(localStorage.getItem('zain_logs_v1') || '[]'); return Array.isArray(l)?l:[]; }catch(e){ return []; } }
+
+/* ---------------------------
+  Logging & UI helpers
+--------------------------- */
+function pushLog(msg){
+  const t = new Date().toISOString();
+  logs.unshift({t,msg});
+  // keep length
+  if(logs.length>500) logs.pop();
+  renderLogs();
+  saveLogs();
+}
+function renderLogs(){
+  logsEl.innerHTML = logs.map(l=>`[${(new Date(l.t)).toLocaleString()}] ${l.msg}`).join('\n');
+}
+function addHistoryEntry(entry){
+  history.unshift(entry);
+  if(history.length>500) history.pop();
+  renderHistory();
+  saveHistory();
+}
+function renderHistory(){
+  historyEl.innerHTML = history.map(h=>{
+    return `<div style="padding:6px;border-bottom:1px dashed rgba(255,255,255,0.03)"><div style="display:flex;justify-content:space-between"><div><strong>${h.type}</strong> ${h.symbol}</div><div class="small">${(new Date(h.ts)).toLocaleString()}</div></div>
+    <div class="small">Entry: ${h.entry} • SL: ${h.sl} • TP1: ${h.tp1} • TP2: ${h.tp2} • Qty: ${h.qty} • R:R: ${h.rr.toFixed(2)}</div>
+    <div class="small">Note: ${h.note||'-'}</div></div>`;
+  }).join('');
+}
+function renderQueue(){
+  queueEl.innerHTML = queue.map(q=>`<div style="padding:6px;border-bottom:1px dashed rgba(255,255,255,0.03)"><div style="display:flex;justify-content:space-between"><div><strong>${q.type}</strong> ${q.symbol}</div><div class="small">${(new Date(q.ts)).toLocaleTimeString()}</div></div><div class="small">Price: ${q.price}</div></div>`).join('');
+}
+
+/* ---------------------------
+  Binance REST: fetch klines
+--------------------------- */
+async function fetchKlines(symbol, interval='1m', limit=500){
+  const url = `https://fapi.binance.com/fapi/v1/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`;
+  const res = await fetch(url);
+  if(!res.ok) throw new Error('Fetch klines failed: ' + res.status);
+  const arr = await res.json();
+  return arr.map(a=>({
+    time: Math.floor(a[0]/1000),
+    open:+a[1], high:+a[2], low:+a[3], close:+a[4], volume:+a[5]
+  }));
+}
+
+/* ---------------------------
+  WebSocket: kline stream
+--------------------------- */
+function openKlineWS(symbol, interval){
+  closeWs();
+  const stream = `${symbol.toLowerCase()}@kline_${interval}`;
+  const url = `wss://fstream.binance.com/ws/${stream}`;
+  ws = new WebSocket(url);
+  ws.onopen = ()=> pushLog('WS opened: ' + stream);
+  ws.onmessage = (evt)=>{
+    try{
+      const d = JSON.parse(evt.data);
+      if(!d.k) return;
+      const k = d.k;
+      const candle = {time: Math.floor(k.t/1000), open:+k.o, high:+k.h, low:+k.l, close:+k.c, volume:+k.v};
+      const isFinal = k.x;
+      if(isFinal){
+        // replace or push
+        if(kData.length && kData[kData.length-1].time === candle.time) kData[kData.length-1] = candle;
+        else kData.push(candle);
+        onKlineUpdate(true);
+      } else {
+        // partial
+        if(kData.length && kData[kData.length-1].time === candle.time) kData[kData.length-1] = candle;
+        else kData.push(candle);
+        onKlineUpdate(false);
+      }
+    }catch(e){ console.error(e); }
+  };
+  ws.onclose = ()=> pushLog('WS closed');
+  ws.onerror = (e)=> pushLog('WS error');
+}
+function closeWs(){ if(ws){ try{ ws.close(); }catch(e){} ws=null; } }
+
+/* ---------------------------
+  On new data: update chart & indicators & run scan
+--------------------------- */
+function onKlineUpdate(isFinal){
+  // limit length
+  const maxLen = Math.max(200, +limitInput.value || 500);
+  if(kData.length > maxLen) kData = kData.slice(kData.length - maxLen);
+
+  // set data
+  const formatted = kData.map(k=>({time: k.time, open:k.open, high:k.high, low:k.low, close:k.close}));
+  candleSeries.setData(formatted);
+
+  // compute indicators
+  const closes = kData.map(k=>k.close);
+  const ema9 = emaArray(closes,9);
+  const ema20 = emaArray(closes,20);
+  const ema50 = emaArray(closes,50);
+  const ema200 = emaArray(closes,200);
+  const rsi = rsiArray(closes,14);
+  const macd = macdArrays(closes,12,26,9);
+  const bb = bollingerArray(closes,20,2);
+
+  // update series if toggled
+  if(showEMA.checked){
+    const e9 = ema9.map((v,i)=> v!=null?({time:kData[i].time, value:+v.toFixed(6)}):null).filter(Boolean);
+    const e20 = ema20.map((v,i)=> v!=null?({time:kData[i].time, value:+v.toFixed(6)}):null).filter(Boolean);
+    const e50 = ema50.map((v,i)=> v!=null?({time:kData[i].time, value:+v.toFixed(6)}):null).filter(Boolean);
+    const e200 = ema200.map((v,i)=> v!=null?({time:kData[i].time, value:+v.toFixed(6)}):null).filter(Boolean);
+    ema9Series.setData(e9);
+    ema20Series.setData(e20);
+    ema50Series.setData(e50);
+    ema200Series.setData(e200);
+  } else {
+    ema9Series.setData([]); ema20Series.setData([]); ema50Series.setData([]); ema200Series.setData([]);
+  }
+
+  if(showBB.checked){
+    const up = bb.map((v,i)=> v?({time:kData[i].time, value:+v.upper.toFixed(6)}):null).filter(Boolean);
+    const low = bb.map((v,i)=> v?({time:kData[i].time, value:+v.lower.toFixed(6)}):null).filter(Boolean);
+    bbUpperSeries.setData(up); bbLowerSeries.setData(low);
+  } else { bbUpperSeries.setData([]); bbLowerSeries.setData([]); }
+
+  // update subinfo
+  const last = kData[kData.length-1];
+  const lastEMA9 = ema9[ema9.length-1] ? ema9[ema9.length-1].toFixed(2) : '-';
+  const lastEMA20 = ema20[ema20.length-1] ? ema20[ema20.length-1].toFixed(2) : '-';
+  const lastEMA50 = ema50[ema50.length-1] ? ema50[ema50.length-1].toFixed(2) : '-';
+  const lastEMA200 = ema200[ema200.length-1] ? ema200[ema200.length-1].toFixed(2) : '-';
+  const lastRSI = rsi[rsi.length-1] ? rsi[rsi.length-1].toFixed(1) : '-';
+  const lastMACD = macd.macd[macd.macd.length-1] ? macd.macd[macd.macd.length-1].toFixed(4) : '-';
+  subinfo.textContent = `EMA9: ${lastEMA9} • EMA20: ${lastEMA20} • EMA50: ${lastEMA50} • EMA200: ${lastEMA200} • RSI14: ${lastRSI} • MACD: ${lastMACD}`;
+
+  // optionally draw Fibo: we'll compute swing high-low of recent window
+  if(showFibo.checked){
+    drawFibo();
+  } else {
+    // no direct API to clear drawings in lightweight-charts here; leaving as is (lightweight-charts drawn lines not used)
+  }
+
+  // run scan on final candle only to avoid spam
+  if(isFinal) {
+    runScan({ema9,ema20,ema50,ema200,rsi,macd,bb});
+  }
+}
+
+/* ---------------------------
+  Fibonacci (simple swing high/low)
+--------------------------- */
+let fiboLines = [];
+function drawFibo(){
+  try{
+    // compute last swing high/low from visible kData (last 200)
+    const N = Math.min(kData.length, 200);
+    const slice = kData.slice(kData.length - N);
+    let hh = -Infinity, ll = Infinity, hiIdx=0, loIdx=0;
+    for(let i=0;i<slice.length;i++){
+      if(slice[i].high > hh){ hh = slice[i].high; hiIdx = i; }
+      if(slice[i].low < ll){ ll = slice[i].low; loIdx = i; }
+    }
+    // if hh==ll skip
+    if(!isFinite(hh) || !isFinite(ll) || hh === ll) return;
+    // compute levels
+    const diff = hh - ll;
+    const levels = [0,0.236,0.382,0.5,0.618,0.786,1].map(f=> ({price: +(hh - diff*f).toFixed(6), level:f}));
+    // remove previous drawings (we can't programmatically remove simple series unless we saved refs; simplistic approach: add line series for each level)
+    fiboLines.forEach(s=>chart.removeSeries(s)); fiboLines = [];
+    levels.forEach(l=>{
+      const series = chart.addLineSeries({color:'#94a3b8', lineWidth:1, lineStyle: LightweightCharts.LineStyle.Dashed});
+      const points = [
+        {time: slice[0].time, value: l.price},
+        {time: slice[slice.length-1].time, value: l.price}
+      ];
+      series.setData(points);
+      fiboLines.push(series);
+    });
+  }catch(e){ console.error(e); }
+}
+
+/* ---------------------------
+  Scan logic (configurable)
+  - Strategy: EMA cross + RSI + MACD confirmation + min R:R check
+--------------------------- */
+async function runScan(ind){
+  if(!scanning) return;
+  try{
+    const closes = kData.map(k=>k.close);
+    const len = closes.length;
+    if(len < 50) return;
+
+    const {ema9,ema20,ema50,ema200,rsi,macd,bb} = ind;
+    const last = len-1;
+    const prev = len-2;
+
+    // Golden/Death cross detection (EMA50 vs EMA200)
+    let golden = false, death = false;
+    if(ema50[prev] && ema200[prev] && ema50[last] && ema200[last]){
+      golden = ema50[prev] < ema200[prev] && ema50[last] > ema200[last];
+      death = ema50[prev] > ema200[prev] && ema50[last] < ema200[last];
+      if(golden) pushLog('Golden Cross detected (EMA50 x EMA200)');
+      if(death) pushLog('Death Cross detected (EMA50 x EMA200)');
+    }
+
+    // Price cross EMA20 as momentum trigger
+    const prevClose = closes[prev], lastClose = closes[last];
+    const prevEMA20 = ema20[prev], lastEMA20 = ema20[last];
+    const crossedUp = prevClose < prevEMA20 && lastClose > lastEMA20;
+    const crossedDown = prevClose > prevEMA20 && lastClose < lastEMA20;
+
+    // RSI & MACD checks
+    const rsiNow = rsi[last];
+    const macdNow = macd.macd[last];
+    const macdPrev = macd.macd[prev];
+
+    // R:R check helper: compute TP based on RR preference and check distance vs recent resistance/ support
+    const minRR = parseFloat(minRRInput.value) || 2;
+    const capital = parseFloat(capitalInput.value) || 1000;
+    const riskPct = parseFloat(riskInput.value)||1;
+
+    // find recent high/low to decide reasonable TP: use last 100 bars
+    const window = Math.min(200, kData.length);
+    const slice = kData.slice(kData.length - window);
+    let recentHigh = -Infinity, recentLow = Infinity;
+    slice.forEach(s=>{ if(s.high>recentHigh) recentHigh=s.high; if(s.low<recentLow) recentLow=s.low; });
+
+    // generate signal if conditions meet
+    if(crossedUp && rsiNow > 45 && macdNow > 0){
+      // LONG candidate
+      const entry = lastClose;
+      // SL: use last swing low
+      const sl = recentLow;
+      const rr = Math.abs((entry - sl) > 0 ? ((recentHigh - entry) / (entry - sl)) : 0); // approx available reward vs risk to recentHigh
+      // compute TP based on rrPref
+      const rrPrefVal = parseFloat(rrPref.value)||3;
+      const tp1 = +(entry + (entry - sl) * rrPrefVal).toFixed(6);
+      const tp2 = +(entry + (entry - sl) * (rrPrefVal*2)).toFixed(6);
+
+      // check minRR: actual R:R between entry->tp1 and entry->sl
+      const actualRR = Math.abs((tp1 - entry) / (entry - sl));
+      if(actualRR >= minRR){
+        const qty = calcQty(capital, riskPct, entry, sl);
+        const note = `crossUp rsi:${rsiNow.toFixed(1)} macd:${macdNow.toFixed(4)}`;
+        const sig = {type:'LONG', symbol: symbolInput.value.toUpperCase(), entry, sl, tp1, tp2, qty, rr:actualRR, ts: Date.now(), price:entry, note};
+        queue.unshift(sig);
+        addHistoryEntry({...sig});
+        pushLog(`LONG ${sig.symbol} @${entry} SL:${sl} TP1:${tp1} RR:${actualRR.toFixed(2)} Qty:${qty.toFixed(6)}`);
+        renderQueue();
+      } else {
+        pushLog(`LONG skipped (RR ${actualRR.toFixed(2)} < minRR ${minRR})`);
+      }
+    } else if(crossedDown && rsiNow < 55 && macdNow < 0){
+      // SHORT candidate
+      const entry = lastClose;
+      const sl = recentHigh;
+      const rrPrefVal = parseFloat(rrPref.value)||3;
+      const tp1 = +(entry - (sl - entry) * rrPrefVal).toFixed(6);
+      const tp2 = +(entry - (sl - entry) * (rrPrefVal*2)).toFixed(6);
+      const actualRR = Math.abs((entry - tp1) / (sl - entry));
+      if(actualRR >= minRR){
+        const qty = calcQty(capital, riskPct, entry, sl);
+        const note = `crossDown rsi:${rsiNow.toFixed(1)} macd:${macdNow.toFixed(4)}`;
+        const sig = {type:'SHORT', symbol: symbolInput.value.toUpperCase(), entry, sl, tp1, tp2, qty, rr:actualRR, ts: Date.now(), price:entry, note};
+        queue.unshift(sig);
+        addHistoryEntry({...sig});
+        pushLog(`SHORT ${sig.symbol} @${entry} SL:${sl} TP1:${tp1} RR:${actualRR.toFixed(2)} Qty:${qty.toFixed(6)}`);
+        renderQueue();
+      } else {
+        pushLog(`SHORT skipped (RR ${actualRR.toFixed(2)} < minRR ${minRR})`);
+      }
+    }
+    // keep queue length
+    if(queue.length>100) queue.pop();
+  }catch(e){
+    console.error(e);
+  }
+}
+
+/* ---------------------------
+  MM calculation (risk-based qty)
+  - crude: qty = riskAmount / (abs(entry - sl))
+  - Note: not leverage adjusted, not exchange contract conversion
+--------------------------- */
+function calcQty(capital, riskPct, entry, sl){
+  const riskAmt = capital * (riskPct/100);
+  const pipDist = Math.abs(entry - sl);
+  if(pipDist <= 0) return 0;
+  const qty = riskAmt / pipDist;
+  return qty;
+}
+document.getElementById('calcMM').addEventListener('click', ()=>{
+  const entry = parseFloat(entryInput.value);
+  const sl = parseFloat(slInput.value);
+  if(!entry || !sl){ mmResult.textContent = 'Masukkan Entry & SL'; return; }
+  const capital = parseFloat(capitalInput.value) || 1000;
+  const riskPct = parseFloat(riskInput.value) || 1;
+  const qty = calcQty(capital, riskPct, entry, sl);
+  const rr = parseFloat(rrPref.value)||3;
+  const tp1 = +(entry + (entry - sl) * rr).toFixed(6);
+  mmResult.innerHTML = `Risk USD: ${(capital*(riskPct/100)).toFixed(2)} • Qty: ${qty.toFixed(6)} • TP (R:${rr}) = ${tp1}`;
+});
+
+/* ---------------------------
+  Top N table
+--------------------------- */
+async function updateTopN(){
+  try{
+    const res = await fetch('https://fapi.binance.com/fapi/v1/ticker/24hr');
+    if(!res.ok) return;
+    const arr = await res.json();
+    const usdt = arr.filter(a=>a.symbol.endsWith('USDT'));
+    usdt.sort((a,b)=> +b.quoteVolume - +a.quoteVolume);
+    const top = usdt.slice(0,10);
+    topTableBody.innerHTML = '';
+    top.forEach(t=>{
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${t.symbol}</td><td class="small">${(+t.quoteVolume).toFixed(0)}</td><td class="small">${(+t.priceChangePercent).toFixed(2)}%</td>`;
+      topTableBody.appendChild(tr);
+    });
+  }catch(e){ console.error(e); }
+}
+refreshTopBtn.addEventListener('click', updateTopN);
+
+/* ---------------------------
+  Start / Stop UI actions
+--------------------------- */
+startBtn.addEventListener('click', async ()=>{
+  if(scanning) return;
+  scanning = true; updateStatus('Starting...');
+  const sym = symbolInput.value.toUpperCase();
+  const interval = intervalInput.value;
+  titleSymbol.textContent = `${sym} • ${interval}`;
+  try{
+    const lim = Math.max(100, Math.min(1500, +limitInput.value || 500));
+    updateStatus('Fetching historical...');
+    pushLog(`Fetching ${lim} klines for ${sym} ${interval}`);
+    kData = await fetchKlines(sym, interval, lim);
+    onKlineUpdate(true);
+    openKlineWS(sym, interval);
+    updateStatus('Scanning');
+    pushLog('Started scanning.');
+  }catch(e){
+    pushLog('Error starting: ' + (e.message||e));
+    updateStatus('Error');
+    scanning = false;
+  }
+});
+stopBtn.addEventListener('click', ()=>{
+  scanning = false;
+  closeWs();
+  updateStatus('Stopped');
+  pushLog('Scanning stopped by user.');
+});
+
+/* ---------------------------
+  Export / Clear history
+--------------------------- */
+exportHistoryBtn.addEventListener('click', ()=>{
+  if(!history.length){ alert('No history'); return; }
+  const csv = ['type,symbol,entry,sl,tp1,tp2,qty,rr,ts,note'].concat(history.map(h=>{
+    return `${h.type},${h.symbol},${h.entry},${h.sl},${h.tp1||''},${h.tp2||''},${h.qty},${h.rr},${h.ts},"${(h.note||'').replace(/"/g,'""')}"`;
+  })).join('\n');
+  const blob = new Blob([csv], {type:'text/csv'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'zain_history.csv'; a.click();
+  URL.revokeObjectURL(url);
+});
+clearHistoryBtn.addEventListener('click', ()=>{
+  if(!confirm('Clear history?')) return;
+  history = []; saveHistory(); renderHistory();
+});
+
+/* ---------------------------
+  Init / helpers
+--------------------------- */
+function updateStatus(text){ statusEl.textContent = 'Status: ' + text; }
+function loadInitial(){ renderHistory(); renderLogs(); renderQueue(); updateTopN(); }
+loadInitial();
+
+/* ---------------------------
+  Cleanup on unload
+--------------------------- */
+window.addEventListener('beforeunload', ()=>{ closeWs(); });
+
+/* ---------------------------
+  Initial log
+--------------------------- */
+pushLog('App initialized. Ready.');
+</script>
+</body>
+</html>
